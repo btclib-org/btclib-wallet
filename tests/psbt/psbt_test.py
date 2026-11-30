@@ -4246,6 +4246,56 @@ def test_sign_skips_a_taproot_leaf_with_an_odd_version() -> None:
     verify_transaction(prevouts, extract_tx(finalize(result), check_validity=False))
 
 
+def test_sign_skips_a_taproot_leaf_whose_version_is_not_tapscript() -> None:
+    """A leaf at a version other than 0xc0 signs nothing.
+
+    The 0xc0 leaf beside it still does. Issue #1056, matching Bitcoin
+    Core's SignTaprootScript, which answers false for any version other
+    than 0xc0: the 0xc2 leaf's key is filed under its leaf hash, and
+    `sign` still writes no signature for it, while that leaf signs
+    exactly as `test_sign_writes_the_taproot_script_path_signature`
+    does. The signature the old code wrote was one `finalize` refuses
+    (#1035), so the input came back "signed" with a spend nothing
+    could build.
+    """
+    other_key = _OTHER_PUB_KEY[1:]
+    other_script = taproot.serialize([other_key, "OP_CHECKSIG"])
+    tree: TaprootScriptTree = [
+        [(0xC2, [_LEAF_KEY, "OP_CHECKSIG"])],
+        [(0xC0, [other_key, "OP_CHECKSIG"])],
+    ]
+    script_pub_key = ScriptPubKey.p2tr(PubKeyData(_TAPROOT_PUB_KEY), tree)
+    prev_out = TxOut(100_000, script_pub_key)
+    tx, _ = _spending_tx(prev_out)
+    control_block_0xc2 = input_script_sig(PubKeyData(_TAPROOT_PUB_KEY), tree, 0)[1]
+    control_block_0xc0 = input_script_sig(PubKeyData(_TAPROOT_PUB_KEY), tree, 1)[1]
+
+    psbt = Psbt.from_tx(tx)
+    psbt.inputs[0].witness_utxo = prev_out
+    psbt.inputs[0].taproot_internal_key = _TAPROOT_INTERNAL_KEY
+    psbt.inputs[0].taproot_merkle_root = tree_helper(tree)[1]
+    psbt.inputs[0].taproot_leaf_scripts[control_block_0xc2] = (_LEAF_SCRIPT, 0xC2)
+    psbt.inputs[0].taproot_leaf_scripts[control_block_0xc0] = (other_script, 0xC0)
+    other_leaf_hash = taproot.leaf_hash(0xC0, other_script)
+    psbt.inputs[0].taproot_hd_key_paths = {
+        _LEAF_KEY: (
+            [taproot.leaf_hash(0xC2, _LEAF_SCRIPT)],
+            BIP32KeyOrigin(b"\x00" * 4, "m/1"),
+        ),
+        other_key: ([other_leaf_hash], BIP32KeyOrigin(b"\x00" * 4, "m/2")),
+    }
+    key_manager = _KeyManager(
+        by_pub_key={_LEAF_KEY: _LEAF_PRV_KEY, other_key: _OTHER_PRV_KEY}
+    )
+
+    result, signed_vins = sign(psbt, key_manager)
+
+    assert signed_vins == [0]
+    signatures = result.inputs[0].taproot_script_spend_signatures
+    assert list(signatures) == [other_key + other_leaf_hash]
+    verify_transaction([prev_out], extract_tx(finalize(result), check_validity=False))
+
+
 def test_leaf_script_skips_a_record_with_an_odd_version() -> None:
     """`leaf_script`'s lookup never hashes an odd leaf version.
 

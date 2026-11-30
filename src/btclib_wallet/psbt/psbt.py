@@ -3199,17 +3199,21 @@ def _sign_taproot_script_path(
     quorum being other signers' turn. Whether the leaf can then be
     finalized is the Finalizer's question, one role later.
 
-    A record whose leaf version `_is_valid_leaf_version` refuses is
-    excluded from the candidates: it is not a leaf any spend can reveal,
-    so no key is ever asked to sign under its hash, matching Bitcoin
-    Core's Signer skipping it rather than failing the whole input
-    (issue #126).
+    A record whose leaf version is not BIP342's 0xc0 is excluded from
+    the candidates: consensus runs no script of a leaf at another
+    version, and the Finalizer refuses such a leaf, so no key is ever
+    asked to sign under its hash, matching Bitcoin Core's Signer
+    skipping it rather than failing the whole input
+    (src/script/sign.cpp:547-548, at bitcoin/bitcoin@f0de87f040, the
+    v32.1 tag; issue #1056). An odd version is excluded by the same
+    comparison: it names no leaf any spend can reveal, and Bitcoin
+    Core's `InferTaprootTree` treats it the same way (issue #126).
     """
     psbt_in = psbt.inputs[vin_i]
     leaf_hashes = {
         taproot.leaf_hash(leaf_version, script)
         for script, leaf_version in psbt_in.taproot_leaf_scripts.values()
-        if _is_valid_leaf_version(leaf_version)
+        if leaf_version == _TAPSCRIPT_LEAF_VERSION
     }
     signed = False
     for pub_key, (key_leaf_hashes, origin) in psbt_in.taproot_hd_key_paths.items():
