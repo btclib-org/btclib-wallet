@@ -242,6 +242,62 @@ def test_simple_vector(case: dict[str, Any]) -> None:
         assert bip322.verify(case["message"].encode(), case["address"], signature)
 
 
+@pytest.mark.parametrize(
+    "addr, msg, signature, verifies, der_len",
+    [
+        pytest.param(
+            "bc1ppv609nr0vr25u07u95waq5lucwfm6tde4nydujnu8npg4q75mr5sxq8lt3",
+            b"Hello World",
+            "smpAUHd69PrJQEv+oKTfZ8l+WROBHuy9HKrbFCJu7U1iK2iiEy1vMU5EfMtjc"
+            "+VSHM7aU0SDbak5IUZRVno2P5mjSafAQ==",
+            True,
+            None,
+            id="simple_verify_and_falsify_taproot",
+        ),
+        pytest.param(
+            "bc1q9vza2e8x573nczrlzms0wvx3gsqjx7vavgkx0l",
+            b"probe-266",
+            "AkYwQwIgdHvqo7c5BbXCr0O5xWkT1qoihgF5oaKXoFlzuegR+ZICHxoQGPcMK"
+            "j+iUTymjR5tC+uN7arZcZHUv7BMyf6rwJoBIQLH8SADGWRClD2FiOAa7oQEI8xU"
+            "/BUhUmo7hcKwy9WIcg==",
+            True,
+            69,
+            id="verify_p2wpkh_signature_shorter_than_71_bytes",
+        ),
+        pytest.param(
+            "3HSVzEhCFuH9Z3wvoWTexy7BMVVp3PjS6f",
+            b"Hello World",
+            "smpAkgwRQIhAMd2wZSY3x0V9Kr/NClochoTXcgDaGl3OObOR17yx3QQAiBVWxq"
+            "NSS+CKen7bmJTG6YfJjsggQ4Fa2RHKgBKrdQQ+gEhAxa5UDdQCHSQHfKQv14yb"
+            "cYm1C9y6b12xAuukWzSnS+w",
+            False,
+            None,
+            id="simple_verify_and_falsify_p2sh_p2wpkh",
+        ),
+    ],
+)
+def test_rust_bitcoin_fixed_simple_signatures(
+    addr: str, msg: bytes, signature: str, verifies: bool, der_len: int | None
+) -> None:
+    """Three fixed simple signatures rust-bitcoin's bip322 crate checks.
+
+    Each is taken from its test in `src/lib.rs` at rust-bitcoin/bip322
+    commit 12212d6f, and is run here with the message it signs and with
+    a changed message: the first two verify, and no changed message
+    does. The third is refused: BIP322's table allows the simple
+    variant only for P2WPKH, P2WSH and P2TR, so a simple signature for
+    a P2SH-P2WPKH address is not one the BIP asks a verifier to accept.
+    The p2wpkh signature's DER encoding is 69 bytes, below the usual
+    71 or 72, which is what its crate test pins.
+    """
+    assert bip322.verify(msg, addr, signature) is verifies
+    assert not bip322.verify(msg + b" -- this should fail", addr, signature)
+    if der_len is not None:
+        sig = bip322.Sig.b64decode(signature)
+        assert isinstance(sig.payload, Witness)
+        assert len(bytes(sig.payload.stack[0])) - 1 == der_len
+
+
 @pytest.mark.parametrize("case", _cases("full"), ids=_ids("full"))
 def test_full_vector(case: dict[str, Any]) -> None:
     """A whole `to_sign` verifies, time locks and script_sig included.
