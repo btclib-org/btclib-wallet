@@ -30,13 +30,14 @@ from btclib.block import Block
 from btclib.exceptions import BTClibValueError
 from btclib.key import PubKeyData
 from btclib.script import ScriptPubKey, Witness, is_p2ms_var, parse, push_int, serialize
+from btclib.script.engine import PAY_TO_ANCHOR
 from btclib.script.limits import MAX_PUBKEYS_PER_MULTISIG, MAX_SCRIPT_ELEMENT_SIZE
 from btclib.tx import OutPoint, Tx, TxIn, TxOut
 from ecc import dsa
 from ecc.curves import mult
 from ecc.curves.sec_point import bytes_from_point
 
-from btclib_wallet.psbt import Psbt, PsbtIn, PsbtOut, extract_tx
+from btclib_wallet.psbt import Psbt, PsbtIn, PsbtOut, extract_tx, finalize
 from btclib_wallet.psbt.psbt_size import (
     SCHNORR_SIG_SIZE,
     SIG_SIZE,
@@ -510,6 +511,43 @@ def test_a_wrapped_version_1_program_is_priced_as_no_taproot_input() -> None:
         expected = (len(script_sig), stack)
         sizes = estimated_input_sizes(psbt_in, tx_in, sizer=lambda _in, _tx: stack)
         assert sizes == expected
+
+
+def test_a_bare_pay_to_anchor_spends_empty() -> None:
+    """An anchor output, bare: its spend is nothing at all.
+
+    Bitcoin Core accepts an empty witness for a bare pay-to-anchor
+    output, finalized or not, so the estimate is `(0, [])` and no sizer
+    is asked. A p2sh-wrapped anchor is still refused: Core accepts the
+    empty spend for a bare anchor only.
+    """
+    anchor = ScriptPubKey(PAY_TO_ANCHOR, "regtest")
+    psbt = Psbt.from_tx(Tx(2, 0, [TxIn(OutPoint(b"\x02" * 32, 0))], [TxOut(0, anchor)]))
+    psbt.inputs[0].witness_utxo = TxOut(240, anchor)
+    psbt_in, tx_in = psbt.inputs[0], psbt.tx.vin[0]
+
+    asked: list[PsbtIn] = []
+
+    def record(psbt_in: PsbtIn, _tx: TxIn) -> list[int]:
+        asked.append(psbt_in)
+        return [SIG_SIZE]
+
+    assert estimated_input_sizes(psbt_in, tx_in, sizer=record) == (0, [])
+    assert not asked
+
+    final = finalize(psbt)
+    assert estimated_input_sizes(final.inputs[0], final.tx.vin[0]) == (0, [])
+
+    psbt_in.witness_utxo = TxOut(240, ScriptPubKey.p2sh(PAY_TO_ANCHOR))
+    psbt_in.redeem_script = PAY_TO_ANCHOR
+    with pytest.raises(BTClibValueError, match="type 'witness_unknown'"):
+        estimated_input_sizes(psbt_in, tx_in)
+
+    # the wrapped anchor is where the sizer is asked: the redeem script
+    # is the wrapper's one push, and the witness stack is the sizer's.
+    sizes = estimated_input_sizes(psbt_in, tx_in, sizer=record)
+    assert sizes == (len(serialize([PAY_TO_ANCHOR])), [SIG_SIZE])
+    assert asked == [psbt_in]
 
 
 def test_a_bare_multisig_is_solved_where_it_is_found() -> None:

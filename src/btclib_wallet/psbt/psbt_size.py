@@ -36,7 +36,12 @@ one for an input whose signers are known. Two inputs are refused above
 not for want of data but for want of knowledge nobody but the caller has
 -- a script of no standard type, and a taproot script path, where which
 leaf will be spent is not in the psbt -- and a sizer is asked exactly
-there, never in place of an answer this file can work out. What it
+there, never in place of an answer this file can work out. A bare
+pay-to-anchor output is the one script of no standard type whose spend
+is known: Bitcoin Core accepts an empty witness for it, so it answers
+`(0, [])` here and is never asked of a sizer. A p2sh-wrapped anchor is
+still refused: Core accepts the empty spend for a bare anchor only
+(src/script/interpreter.cpp:2000-2001 at bitcoin/bitcoin@f0de87f040). What it
 returns is the whole of what the input will push, the witness script of
 a p2wsh and the control block of a taproot leaf included: a caller who
 knows the solution holds those too, and one rule with no exceptions is
@@ -53,6 +58,7 @@ from btclib.alias import Command, Octets
 from btclib.exceptions import BTClibTypeError, BTClibValueError
 from btclib.hashes import hash160
 from btclib.script import p2ms_m_and_keys_var, serialize, type_and_payload
+from btclib.script.engine import PAY_TO_ANCHOR
 from btclib.script.witness import Witness
 from btclib.tx import TxIn
 from btclib.utils import assert_type, bytes_from_octets, is_octets
@@ -258,6 +264,28 @@ def _taproot_witness_sizes(
     return [_taproot_sig_size(psbt_in)]
 
 
+def _witness_unknown_sizes(
+    script_pub_key: bytes,
+    wrapper: list[Command],
+    psbt_in: PsbtIn,
+    tx_in: TxIn,
+    sizer: SolutionSizer | None,
+) -> tuple[int, list[int]]:
+    """Return the sizes of a witness program of no known rule.
+
+    A bare pay-to-anchor output spends empty: Bitcoin Core accepts an
+    empty witness for it and nothing else, so the script_sig is the
+    wrapper alone and the witness stack is empty, with no sizer asked.
+    A p2sh-wrapped anchor is still refused: its script_pub_key is the
+    p2sh script, so the bare-anchor branch never answers it, and the
+    sizer is asked instead, which is the refusal where it answers None.
+    """
+    if script_pub_key == PAY_TO_ANCHOR:
+        return len(serialize(wrapper)), []
+    err_msg = f"no estimate for a script of type {_quoted('witness_unknown')}"
+    return len(serialize(wrapper)), _asked(sizer, psbt_in, tx_in, err_msg)
+
+
 def _assert_input_types(psbt_in: PsbtIn, tx_in: TxIn) -> None:
     """Refuse either object before a field is read off it.
 
@@ -299,7 +327,8 @@ def estimated_input_sizes(
     one place that knows.
 
     A signature is assumed to be 72 bytes; an input whose type cannot be
-    read raises, unless `sizer` answers for it. All three rules, and why,
+    read raises, unless `sizer` answers for it. A bare pay-to-anchor
+    input answers `(0, [])`: its spend is empty. All three rules, and why,
     are in the module docstring.
     """
     _assert_arguments(psbt_in, tx_in, sizer)
@@ -311,7 +340,8 @@ def estimated_input_sizes(
             len(element) for element in psbt_in.final_script_witness.stack
         ]
 
-    script_type, payload = type_and_payload(_script_pub_key(psbt_in, tx_in))
+    script_pub_key = _script_pub_key(psbt_in, tx_in)
+    script_type, payload = type_and_payload(script_pub_key)
 
     redeem_script = b""
     if script_type == "p2sh":
@@ -339,11 +369,7 @@ def estimated_input_sizes(
         return len(serialize(wrapper)), _taproot_witness_sizes(psbt_in, tx_in, sizer)
 
     if script_type == "witness_unknown":
-        # no rule says what its witness holds, so only a sizer answers;
-        # what it answers is the witness stack, and the script_sig is
-        # the wrapper alone, as for every other witness program
-        err_msg = f"no estimate for a script of type {_quoted(script_type)}"
-        return len(serialize(wrapper)), _asked(sizer, psbt_in, tx_in, err_msg)
+        return _witness_unknown_sizes(script_pub_key, wrapper, psbt_in, tx_in, sizer)
 
     sizes = _solution_sizes(script_type, payload, psbt_in)
     if sizes is None:
