@@ -35,9 +35,14 @@ from btclib.exceptions import (
 from btclib.network import NETWORKS, network_from_name, validated_network_name
 from btclib.script import ScriptPubKey
 from btclib.tx import OutPoint, Tx, TxOut
-from btclib.utils import bytes_from_octets, is_integer, is_octets
+from btclib.utils import bytes_from_octets, is_octets
 
-from btclib_wallet._refusal import _exact_int, _message_text, _quoted
+from btclib_wallet._refusal import (
+    _assert_int_type,
+    _exact_int,
+    _message_text,
+    _quoted,
+)
 from btclib_wallet.exceptions import (
     FetchError,
     HttpError,
@@ -542,8 +547,7 @@ def block_header_height(height: int) -> int:
     guard still stands in front of it, so that they answer the same
     exception for the same mistake rather than one of them a better one.
     """
-    if not is_integer(height):
-        raise BTClibTypeError(f"invalid height type: {type(height).__name__}")
+    _assert_int_type(height, "height")
     exact = _exact_int(height)
     if exact < 0:
         raise BTClibValueError(f"invalid height: {_message_text(height)} < 0")

@@ -860,6 +860,33 @@ def test_block_header_height_refuses_a_non_integer_height(height: object) -> Non
         block_header_height(height)  # type: ignore[arg-type]
 
 
+class _ClaimsInt:
+    """A height of the caller's whose `__class__` answers int, holding none."""
+
+    __class__ = property(lambda _self: int)
+
+
+class _ClaimsIntNotBelow(_ClaimsInt):
+    """A `_ClaimsInt` whose `<` answers that it is not below anything."""
+
+    def __lt__(self, _other: object) -> bool:
+        return False
+
+
+def test_block_header_height_refuses_a_height_claiming_int() -> None:
+    """Issue #1090: the type decides, not a `__class__` claiming int."""
+    with pytest.raises(BTClibTypeError, match="^invalid height type: _ClaimsInt$"):
+        block_header_height(_ClaimsInt())  # type: ignore[arg-type]
+
+
+def test_block_header_height_refuses_a_height_claiming_int_not_below_0() -> None:
+    """Issue #1090: nor a `<` that would let such a height through as is."""
+    height = _ClaimsIntNotBelow()
+    assert not height < 0
+    with pytest.raises(BTClibTypeError, match="^invalid height type: _ClaimsIntNot"):
+        block_header_height(height)  # type: ignore[arg-type]
+
+
 def test_block_header_from_raw_returns_a_checked_header() -> None:
     """Parse the serialization and pass it through assert_valid_pow."""
     header = block_header_from_raw(TIP_HEADER_RAW, network="mainnet")
