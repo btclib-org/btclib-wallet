@@ -734,7 +734,7 @@ def test_a_psbt_goes_to_standard_input_whatever_its_size(tmp_path: Path) -> None
     hwi = stand_in(tmp_path, {})
     device = signer(hwi)
     psbt = account_psbt(device)[0]
-    psbt.unknown[b"\xfc\x00"] = b"\x00" * 110_000
+    psbt.unknown[b"\xfc\x00\x00"] = b"\x00" * 110_000
     sent = psbt.b64encode()
     assert len(sent) > 128 * 1024
 
