@@ -280,7 +280,7 @@ _CLASSIFIED = _versions(_CLASSIFIER, _PYPROJECT)
 _MATRIX = _matrix()
 # the free-threaded build and PyPy are the same interpreter version as
 # far as a classifier is concerned: "3.Nt" is CPython 3.N, and
-# "pypy3.11" is what the PyPy classifier covers rather than a version
+# "pypy3.12" is what the PyPy classifier covers rather than a version
 # of its own
 _CPYTHON = tuple(sorted({v.rstrip("t") for v in _MATRIX if not v.startswith("pypy")}))
 

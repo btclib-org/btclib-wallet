@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import functools
 import os
-import platform
 import re
 import sqlite3
 import stat
@@ -37,14 +36,6 @@ from tests.ledger.conftest import LOOKAHEAD, FakeChain, script_of, source
 from tests.ledger.store_test import refuse_removal
 from tests.refused_value_test import KEY, SPELLINGS
 from tests.secret_free import assert_secret_free
-
-_PYPY = platform.python_implementation() == "PyPy"
-# what a copy SQLite refuses to write raises: PyPy's `Connection.backup`
-# calls `.decode` on a C string where SQLite reports a failure (ISS
-# btclib-org/btclib-wallet#763)
-_COPY_REFUSALS: tuple[type[Exception], ...] = (
-    (BTClibValueError, AttributeError) if _PYPY else (BTClibValueError,)
-)
 
 
 def _answers(ledger: Ledger) -> tuple[Any, ...]:
@@ -220,8 +211,7 @@ def test_a_copy_that_cannot_write_names_the_copy_and_leaves_none(
     """A write SQLite refuses, as on a full disk: the backup is not blamed.
 
     The new file is opened read-only, so SQLite refuses the first page
-    written, on a backup and on a restore alike. `_COPY_REFUSALS` says
-    what PyPy raises instead; the file is removed all the same.
+    written, on a backup and on a restore alike, and the file is removed.
     """
     backup = tmp_path / "ledger.bak"
     ledger.backup(backup)
@@ -232,14 +222,14 @@ def test_a_copy_that_cannot_write_names_the_copy_and_leaves_none(
 
     monkeypatch.setattr(store, "_connect", read_only)
     second = tmp_path / "second.bak"
-    with pytest.raises(_COPY_REFUSALS) as refused:
+    with pytest.raises(BTClibValueError) as refused:
         ledger.backup(second)
-    assert _PYPY or re.match(_COPY_REFUSED, str(refused.value))
+    assert re.match(_COPY_REFUSED, str(refused.value))
     assert not second.exists()
     restored = tmp_path / "restored.sqlite"
-    with pytest.raises(_COPY_REFUSALS) as refused:
+    with pytest.raises(BTClibValueError) as refused:
         Ledger.restore(backup, restored, "regtest", chain)
-    assert _PYPY or re.match(_COPY_REFUSED, str(refused.value))
+    assert re.match(_COPY_REFUSED, str(refused.value))
     assert not restored.exists()
 
 
@@ -263,7 +253,7 @@ def test_a_copy_whose_file_cannot_be_removed_names_both_failures_by_class(
     The new file is opened read-only, so SQLite refuses the first page
     written, as on a full disk, and the system refuses to remove that
     file: the refusal names both errors by class, chains neither, and the
-    file is left. `_COPY_REFUSALS` says what PyPy raises instead.
+    file is left.
     """
     backup = tmp_path / "ledger.bak"
     ledger.backup(backup)
@@ -279,11 +269,11 @@ def test_a_copy_whose_file_cannot_be_removed_names_both_failures_by_class(
     err_msg = "^cannot copy the ledger file: OperationalError;"
     err_msg += " cannot remove the copy: PermissionError$"
     for target, copy in _copies(ledger, chain, backup, folder).items():
-        with pytest.raises(_COPY_REFUSALS) as e:
+        with pytest.raises(BTClibValueError) as e:
             copy()
         refused = e.value
-        assert _PYPY or re.match(err_msg, str(refused))
-        assert _PYPY or (refused.__cause__, refused.__context__) == (None, None)
+        assert re.match(err_msg, str(refused))
+        assert (refused.__cause__, refused.__context__) == (None, None)
         assert_secret_free(refused, SPELLINGS)
         assert target.exists()
 

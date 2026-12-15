@@ -569,8 +569,8 @@ before committing — the `uv run pre-commit run --all-files` above.
 
 **Prefix any `--python <version>` command with
 `UV_PROJECT_ENVIRONMENT=.venv-<version>`, naming the interpreter that
-command selects — `.venv-3.11` for `--python 3.11`, `.venv-pypy3.11` for
-`--python pypy3.11`.** Without it, `uv run --python <version>` removes
+command selects — `.venv-3.11` for `--python 3.11`, `.venv-pypy3.12` for
+`--python pypy3.12`.** Without it, `uv run --python <version>` removes
 `.venv`, builds it again on that interpreter and with that command's own
 group set, and leaves it there. `uv sync` restores it.
 

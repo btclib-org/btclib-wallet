@@ -974,12 +974,11 @@ def _give_another_class(error: BaseException) -> None:
 
 
 def test_a_refusal_raised_where_the_caller_gave_another_class_chains_none() -> None:
-    """Its context is the caller's error, or what PyPy built of it.
-
-    CPython sets the caller's error as the context, and PyPy a new
-    `FetchError` holding it, which the exception-arg rule leaves the
-    caller's: the guard cuts either.
-    """
+    """Its context is the caller's error, on CPython and PyPy, and is cut."""
+    raw = FetchError("the first refusal")
+    with pytest.raises(FetchError, match="^the second refusal$") as e:
+        _refused_in_the_package(lambda: _raise(raw), _give_another_class)
+    assert e.value.__context__ is raw
     first = FetchError("the first refusal")
     with pytest.raises(FetchError, match="^the second refusal$") as e:
         _through(
@@ -1052,12 +1051,12 @@ def test_a_refusal_given_another_class_where_handled_is_a_type_error_on_pypy(
 
     It does so in the package's `except` handling it. PyPy cannot build
     the class handled from the error alone, and raises a `TypeError` in
-    place of what the `except` raises, its text naming the arg missing.
-    After a bare `raise`, that `TypeError` takes the error handled as its
-    context, and PyPy leaves that error as `sys.exception()` once the call
-    is over, so the call is made in a thread of its own. CPython raises
-    what the `except` raises: the caller's error as it is, or the package's
-    new refusal.
+    place of a bare `raise`, its text naming the arg missing. That
+    `TypeError` takes the error handled as its context, and PyPy leaves
+    that error as `sys.exception()` once the call is over, so the call is
+    made in a thread of its own. CPython raises what the `except` raises:
+    the caller's error as it is, or the package's new refusal, and PyPy
+    raises that new refusal too.
     """
     handled: list[BaseException] = []
 
@@ -1075,19 +1074,17 @@ def test_a_refusal_given_another_class_where_handled_is_a_type_error_on_pypy(
     with ThreadPoolExecutor(1) as pool:
         error, left = pool.submit(ask).result()
     pypy = platform.python_implementation() == "PyPy"
-    raised = "TypeError" if bare else "FetchError"
-    type_error = (
-        f"couldn't record exception context for exception '{raised}', got: "
-        rf"TypeError\(\"\w+\.__init__\(\) missing 1 required positional "
-        rf"argument: '{missing}'\"\)"
-    )
+    retyped = bare and pypy
     expected = _UnrelatedError if bare else FetchError
-    assert type(error) is (TypeError if pypy else expected)
+    assert type(error) is (TypeError if retyped else expected)
     text = re.escape(f"no answer for {HEX}") if bare else "the second refusal"
-    assert re.fullmatch(type_error if pypy else text, str(error))
+    type_error = (
+        rf"\w+\.__init__\(\) missing 1 required positional argument: '{missing}'"
+    )
+    assert re.fullmatch(type_error if retyped else text, str(error))
     assert (error is handled[0]) is (bare and not pypy)
     assert error.__cause__ is None
-    kept = handled[0] if bare and pypy else None
+    kept = handled[0] if retyped else None
     assert error.__context__ is kept
     assert left is kept
     if pypy or not bare:

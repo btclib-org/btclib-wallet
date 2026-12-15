@@ -89,13 +89,12 @@ class FetchError(BTClibRuntimeError):
     its class.
 
     One built with an exception among its args is the caller's wherever it
-    is built. PyPy builds one, holding the exception being handled, in an
-    `except` of this package where the caller's code gave that exception a
-    class that is no subclass of the one it was raised with. A bare `raise`
-    there raises the one built, and anything else raised there takes it as
-    its `__context__`. Where that class cannot be built from the exception
-    alone, as `HttpError` and `RpcError` cannot, PyPy raises a `TypeError`
-    there in place of whatever is raised.
+    is built. PyPy builds one, holding the exception being handled, where a
+    bare `raise` in an `except` of this package raises again an exception
+    the caller's code gave a class that is no subclass of the one it was
+    raised with, and raises the one built. Where that class cannot be built
+    from the exception alone, as `HttpError` and `RpcError` cannot, PyPy
+    raises a `TypeError` there instead.
     """
 
     failure_type: type[BaseException] | None = None
