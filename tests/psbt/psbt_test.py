@@ -4542,7 +4542,7 @@ def _fully_populated(psbt: Psbt) -> Psbt:
     psbt_in.sha256_preimages = {sha256(b"two"): b"two"}
     psbt_in.hash160_preimages = {hash160(b"three"): b"three"}
     psbt_in.hash256_preimages = {hash256(b"four"): b"four"}
-    psbt_in.unknown = {b"\xfc\x01": b"vendor"}
+    psbt_in.unknown = {b"\xfc\x00\x01": b"vendor"}
     return psbt
 
 
@@ -4623,7 +4623,7 @@ def test_a_finalized_input_keeps_the_utxo_and_the_unknown_fields_only(
             )
 
     # the two BIP174 exempts by name, and the spend it built
-    assert round_tripped.unknown == {b"\xfc\x01": b"vendor"}
+    assert round_tripped.unknown == {b"\xfc\x00\x01": b"vendor"}
     assert round_tripped.witness_utxo or round_tripped.non_witness_utxo
     assert round_tripped.final_script_sig or round_tripped.final_script_witness
     verify_transaction(prevouts, extract_tx(finalize(signed), check_validity=False))
@@ -4801,7 +4801,7 @@ def test_an_answer_that_adds_a_preimage_or_a_vendor_field_is_refused() -> None:
         assert_signatures_only(request, returned)
 
     request, returned = _request_and_answer()
-    returned.inputs[0].unknown = {b"\xfc\x01": b"vendor"}
+    returned.inputs[0].unknown = {b"\xfc\x00\x01": b"vendor"}
     with pytest.raises(BTClibValueError, match="input 0: unknown was changed"):
         assert_signatures_only(request, returned)
 
@@ -4933,7 +4933,7 @@ def test_an_answer_that_changes_a_global_field_or_an_output_is_refused() -> None
         assert_signatures_only(request, returned)
 
     request, returned = _request_and_answer()
-    returned.unknown = {b"\xfc\x02": b"vendor"}
+    returned.unknown = {b"\xfc\x00\x02": b"vendor"}
     with pytest.raises(BTClibValueError, match="global unknown fields were changed"):
         assert_signatures_only(request, returned)
 

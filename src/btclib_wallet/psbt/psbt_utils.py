@@ -839,11 +839,29 @@ def assert_valid_witness_script(witness_script: bytes) -> None:
     bytes(witness_script)
 
 
+def _assert_valid_proprietary_key(key: bytes) -> None:
+    """Refuse a BIP174 proprietary key (0xfc) missing its identifier or subtype.
+
+    BIP174 defines proprietary key data as:
+        <compact size id len> <identifier> <compact size subtype> <subkeydata>
+
+    Matches Bitcoin Core's *_PROPRIETARY parsing: an empty identifier (0x00) and
+    optional trailing subkeydata are accepted, while a missing/truncated
+    identifier or subtype is refused without echoing key bytes.
+    """
+    stream = BytesIO(key[1:])
+    ident_len = var_int.parse(stream)
+    read_exactly(stream, ident_len, "proprietary key identifier")
+    var_int.parse(stream)
+
+
 def assert_valid_unknown(data: Mapping[bytes, bytes]) -> None:
     """Raise an exception if the dataclass element is not valid."""
     for key, value in data.items():
-        bytes(key)
+        key_bytes = bytes(key)
         bytes(value)
+        if key_bytes[:1] == b"\xfc":
+            _assert_valid_proprietary_key(key_bytes)
 
 
 def assert_valid_psbt_version(version: Any) -> None:

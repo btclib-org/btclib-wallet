@@ -15,9 +15,11 @@ from btclib.tx import Tx, TxIn, TxOut
 from btclib.tx.out_point import OutPoint
 from ecc.curves import sec_point, secp256k1
 
+from btclib_wallet.psbt.psbt import Psbt
 from btclib_wallet.psbt.psbt_utils import (
     assert_valid_musig2_participant_pub_keys,
     assert_valid_musig2_pub_key,
+    assert_valid_unknown,
     decode_musig2_participant_pub_keys,
     decode_taproot_bip32,
     deserialize_map,
@@ -250,3 +252,65 @@ def test_a_refused_musig2_participant_key_is_named_by_its_position() -> None:
     ) as e:
         assert_valid_musig2_participant_pub_keys({good: [good, bad]})
     assert_secret_free(e.value, [_SECRET_32])
+
+
+def _minimal_psbt_with_kv(map_name: str, key: bytes, value: bytes = b"\x00") -> bytes:
+    """Build a minimal v0 PSBT with one extra entry in the chosen map."""
+    tx = Tx(1, 0, [TxIn(OutPoint(b"\x01" * 32, 0))], [TxOut(1, b"\x51")])
+    tx_bytes = tx.serialize(include_witness=False)
+    # magic(5) + global unsigned_tx(0x00) + end global + end input + end output
+    raw = b"psbt\xff\x01\x00" + bytes([len(tx_bytes)]) + tx_bytes + b"\x00\x00\x00"
+    offsets = {
+        "global": len(raw) - 3,
+        "input": len(raw) - 2,
+        "output": len(raw) - 1,
+    }
+    offset = offsets[map_name]
+    kv = bytes([len(key)]) + key + bytes([len(value)]) + value
+    return raw[:offset] + kv + raw[offset:]
+
+
+@pytest.mark.parametrize(
+    "map_name, key",
+    [
+        ("global", b"\xfc"),
+        ("input", b"\xfc"),
+        ("output", b"\xfc"),
+        ("input", b"\xfc\x03abc"),
+        ("input", b"\xfc\x05ab"),
+        ("input", b"\xfc\x03abc\xfd\x01"),
+    ],
+)
+def test_psbt_refuses_malformed_proprietary_key(map_name: str, key: bytes) -> None:
+    """BIP174 proprietary keys (0xfc) need a complete identifier and subtype."""
+    malformed = _minimal_psbt_with_kv(map_name, key)
+    with pytest.raises(BTClibValueError):
+        Psbt.parse(malformed)
+
+
+@pytest.mark.parametrize(
+    "map_name, key",
+    [
+        ("global", b"\xfc\x00\x00"),
+        ("input", b"\xfc\x03abc\x01"),
+        ("output", b"\xfc\x03abc\x01\xde\xad"),
+    ],
+)
+def test_psbt_accepts_well_formed_proprietary_key(map_name: str, key: bytes) -> None:
+    """Well-formed BIP174 proprietary keys parse and stay in unknown."""
+    valid = _minimal_psbt_with_kv(map_name, key)
+    parsed = Psbt.parse(valid)
+    target = {
+        "global": parsed.unknown,
+        "input": parsed.inputs[0].unknown,
+        "output": parsed.outputs[0].unknown,
+    }[map_name]
+    assert target[key] == b"\x00"
+
+
+def test_refused_proprietary_key_does_not_leak_key_bytes() -> None:
+    """Malformed proprietary key refusals must remain secret-free."""
+    bad_key = b"\xfc" + bytes([len(_SECRET_32)]) + _SECRET_32  # missing subtype
+    with pytest.raises(BTClibValueError) as excinfo:
+        assert_valid_unknown({bad_key: b"\x00"})
+    assert_secret_free(excinfo.value, [_SECRET_32, bad_key])

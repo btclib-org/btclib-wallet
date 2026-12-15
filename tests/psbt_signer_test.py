@@ -277,7 +277,7 @@ def test_an_answer_that_changed_anything_but_a_signature_is_refused() -> None:
 
     # a field that is not a signature, added on the way home
     tampered = sign(deepcopy(psbt), _KeyManager(signer.xprv))[0]
-    tampered.inputs[0].unknown = {b"\xfc\x01": b"vendor"}
+    tampered.inputs[0].unknown = {b"\xfc\x00\x01": b"vendor"}
     signer.answer = tampered
     with pytest.raises(BTClibValueError, match="unknown"):
         request_signatures(signer, psbt)
