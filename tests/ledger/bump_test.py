@@ -327,6 +327,23 @@ def test_the_change_index_names_the_output_taking_the_change(
         ledger.bump_psbt(spent.id, outputs=[_outside()], original_change_index=0)
 
 
+def test_an_op_return_output_cannot_take_the_change(
+    ledger: Ledger, chain: FakeChain
+) -> None:
+    """An OP_RETURN named as change would burn the coins it is paid."""
+    _funded(ledger, chain)
+    spent = ledger.spend([_outside(), TxOut(0, b"\x6a\x04data")])
+    _funded(ledger, chain, 50_000)
+    with pytest.raises(
+        BTClibValueError, match="the change index names an OP_RETURN output"
+    ):
+        ledger.bump_psbt(spent.id, original_change_index=1)
+    with pytest.raises(
+        BTClibValueError, match="the change index names an OP_RETURN output"
+    ):
+        ledger.bump(spent.id, original_change_index=1)
+
+
 def test_a_change_address_given_a_label_is_paid_whole(
     ledger: Ledger, chain: FakeChain
 ) -> None:
