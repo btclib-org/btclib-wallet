@@ -2518,7 +2518,9 @@ class Ledger:
         24-118 and 160-330 at bitcoin/bitcoin@f0de87f040, the v32.1 tag):
         a locked
         ledger, as Core refuses a locked wallet's `psbtbumpfee`
-        (src/wallet/rpc/spend.cpp:1109); a change index out of range; an
+        (src/wallet/rpc/spend.cpp:1109); a change index out of range, or
+        naming an OP_RETURN output, whose script cannot take the change
+        without burning it; an
         input spending an output the ledger does not hold, or a coin
         spent in a block, as a confirmed or conflicted transaction's are,
         or in no block and no mempool; a transaction with a descendant
@@ -2539,6 +2541,13 @@ class Ledger:
         if original_change_index is not None and original_change_index >= len(tx.vout):
             err_msg = f"change index {_quoted(original_change_index)} is out of range"
             raise BTClibValueError(err_msg)
+        if original_change_index is not None:
+            script = tx.vout[original_change_index].script_pub_key.script
+            # an OP_RETURN output is unspendable: change paid to its
+            # script is burned, as Core's fee bumper refuses it too
+            if script[:1] == b"\x6a":
+                err_msg = "the change index names an OP_RETURN output"
+                raise BTClibValueError(err_msg)
         sequence = _RBF_SEQUENCE if replaceable else _NON_RBF_SEQUENCE
         inputs = self._original_inputs(tx, sequence)
         self._assert_bumpable(wtx)
